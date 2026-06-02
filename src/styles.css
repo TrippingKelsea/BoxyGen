@@ -217,7 +217,7 @@ select {
 }
 
 .layout-tools select {
-  width: 130px;
+  width: 136px;
 }
 
 .layout-tools label {
@@ -249,7 +249,19 @@ select {
   border-top: 1px solid #cfd6dc;
   background: #fff;
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
+}
+
+.layout-warnings {
+  display: grid;
+  gap: 4px;
+  padding: 0 16px 10px;
+  color: #8a5a00;
+  font-size: 12px;
+}
+
+.layout-warnings:empty {
+  padding: 0;
 }
 
 .cut-preview svg {

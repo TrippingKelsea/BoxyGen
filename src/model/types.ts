@@ -69,13 +69,24 @@ export type BoxModel = {
 };
 
 export type CutLayoutMode = "spaced" | "shared-edge";
+export type MachineId = "p2s" | "custom";
 
 export type CutLayoutSettings = {
   mode: CutLayoutMode;
+  machineId: MachineId;
   sheetWidth: number;
   sheetHeight: number;
   gap: number;
   showLabels: boolean;
+};
+
+export type MachineProfile = {
+  id: MachineId;
+  name: string;
+  maxWidth: number;
+  maxHeight: number;
+  supportsConveyor?: boolean;
+  supportsRotary?: boolean;
 };
 
 export type DisplayUnit = "mm" | "in";

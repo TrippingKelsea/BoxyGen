@@ -1,6 +1,8 @@
 import { useMemo } from "react";
-import type { CutLayoutSettings, DisplayUnit, Panel, Point } from "../model/types";
+import type { CutLayoutSettings, DisplayUnit, Panel } from "../model/types";
 import { fromMillimeters, roundDisplay, toMillimeters, unitStep } from "../model/units";
+import { layoutPanels, pathDataForPlacement, sheetOriginsForLayout, transformPointsForPlacement } from "../export/svg";
+import { layoutWarningsForMachine, machineProfiles } from "../model/machines";
 
 type Props = {
   panels: Panel[];
@@ -12,14 +14,34 @@ type Props = {
 export function CutLayout2D({ panels, settings, onSettingsChange, unit }: Props) {
   const layout = useMemo(() => layoutPanels(panels, settings), [panels, settings]);
   const sheetOrigins = useMemo(() => sheetOriginsForLayout(layout, settings), [layout, settings]);
-  const width = Math.max(...layout.map((item) => item.x + panelBounds(item.panel).maxX), settings.sheetWidth, 100) + 20;
-  const height = Math.max(...layout.map((item) => item.y + panelBounds(item.panel).maxY + 12), settings.sheetHeight, 100) + 20;
+  const warnings = useMemo(() => layoutWarningsForMachine(settings.sheetWidth, settings.sheetHeight, settings.machineId), [settings.sheetWidth, settings.sheetHeight, settings.machineId]);
+  const width = Math.max(...layout.map((item) => placementBounds(item).maxX), settings.sheetWidth, 100) + 20;
+  const height = Math.max(...layout.map((item) => placementBounds(item).maxY + 12), settings.sheetHeight, 100) + 20;
 
   return (
     <div className="cut-preview">
       <div className="pane-title">
         <h2>Cut Layout</h2>
         <div className="layout-tools">
+          <select
+            value={settings.machineId}
+            onChange={(event) => {
+              const machineId = event.target.value as CutLayoutSettings["machineId"];
+              const machine = machineProfiles.find((item) => item.id === machineId);
+              onSettingsChange({
+                ...settings,
+                machineId,
+                sheetWidth: machine?.maxWidth ?? settings.sheetWidth,
+                sheetHeight: machine?.maxHeight ?? settings.sheetHeight,
+              });
+            }}
+            aria-label="Machine"
+          >
+            {machineProfiles.map((machine) => (
+              <option key={machine.id} value={machine.id}>{machine.name}</option>
+            ))}
+            <option value="custom">Custom</option>
+          </select>
           <select
             value={settings.mode}
             onChange={(event) => onSettingsChange({ ...settings, mode: event.target.value as CutLayoutSettings["mode"] })}
@@ -35,7 +57,7 @@ export function CutLayout2D({ panels, settings, onSettingsChange, unit }: Props)
               min="0"
               step={unitStep(unit, 10)}
               value={roundDisplay(fromMillimeters(settings.sheetWidth, unit))}
-              onChange={(event) => onSettingsChange({ ...settings, sheetWidth: toMillimeters(Number(event.target.value), unit) })}
+              onChange={(event) => onSettingsChange({ ...settings, machineId: "custom", sheetWidth: toMillimeters(Number(event.target.value), unit) })}
             />
           </label>
           <label>
@@ -45,7 +67,7 @@ export function CutLayout2D({ panels, settings, onSettingsChange, unit }: Props)
               min="0"
               step={unitStep(unit, 10)}
               value={roundDisplay(fromMillimeters(settings.sheetHeight, unit))}
-              onChange={(event) => onSettingsChange({ ...settings, sheetHeight: toMillimeters(Number(event.target.value), unit) })}
+              onChange={(event) => onSettingsChange({ ...settings, machineId: "custom", sheetHeight: toMillimeters(Number(event.target.value), unit) })}
             />
           </label>
           <label className="compact-check">
@@ -58,6 +80,11 @@ export function CutLayout2D({ panels, settings, onSettingsChange, unit }: Props)
           </label>
         </div>
       </div>
+      <div className="layout-warnings">
+        {warnings.map((warning) => (
+          <p key={warning}>{warning}</p>
+        ))}
+      </div>
       <svg viewBox={`0 0 ${width} ${height}`} aria-label="2D laser cut layout">
         {sheetOrigins.map((origin, index) => (
           <g key={`sheet-${index}`}>
@@ -65,13 +92,13 @@ export function CutLayout2D({ panels, settings, onSettingsChange, unit }: Props)
             <text x={origin.x + 4} y={origin.y + 8} className="sheet-label">Sheet {index + 1}</text>
           </g>
         ))}
-        {layout.map(({ panel, x, y }) => (
-          <g key={panel.id}>
-            <path d={pathData(panel.outline, x, y)} className="svg-outline" />
-            {panel.cutouts.map((cutout, index) => (
-              <path key={index} d={pathData(cutout, x, y)} className="svg-cutout" />
+        {layout.map((placement) => (
+          <g key={placement.panel.id}>
+            <path d={pathDataForPlacement(placement.panel.outline, placement)} className="svg-outline" />
+            {placement.panel.cutouts.map((cutout, index) => (
+              <path key={index} d={pathDataForPlacement(cutout, placement)} className="svg-cutout" />
             ))}
-            {settings.showLabels && <text x={x} y={y + panel.height + 7}>{panel.name}</text>}
+            {settings.showLabels && <text x={placement.x} y={placementBounds(placement).maxY + 7}>{placement.panel.name}</text>}
           </g>
         ))}
       </svg>
@@ -79,51 +106,11 @@ export function CutLayout2D({ panels, settings, onSettingsChange, unit }: Props)
   );
 }
 
-function layoutPanels(panels: Panel[], settings: CutLayoutSettings) {
-  const gap = settings.mode === "shared-edge" ? 0 : settings.gap;
-  const margin = 10;
-  const maxRowWidth = Math.max(120, settings.sheetWidth);
-  const maxSheetHeight = Math.max(120, settings.sheetHeight);
-  let sheetX = margin;
-  let sheetY = margin;
-  let x = margin;
-  let y = margin;
-  let rowHeight = 0;
-  return panels.map((panel) => {
-    const bounds = panelBounds(panel);
-    const physicalWidth = bounds.maxX - bounds.minX;
-    const physicalHeight = bounds.maxY - bounds.minY;
-    if (x > sheetX && x + physicalWidth > sheetX + maxRowWidth) {
-      x = sheetX;
-      y += rowHeight + gap + (settings.showLabels ? 14 : 0);
-      rowHeight = 0;
-    }
-    if (y > sheetY && y + physicalHeight > sheetY + maxSheetHeight) {
-      sheetX += maxRowWidth + 30;
-      sheetY = margin;
-      x = sheetX;
-      y = sheetY;
-      rowHeight = 0;
-    }
-    const item = { panel, x: x - bounds.minX, y: y - bounds.minY };
-    x += physicalWidth + gap;
-    rowHeight = Math.max(rowHeight, physicalHeight);
-    return item;
-  });
-}
-
-function sheetOriginsForLayout(layout: Array<{ panel: Panel; x: number; y: number }>, settings: CutLayoutSettings) {
-  const pitch = Math.max(120, settings.sheetWidth) + 30;
-  const origins: Array<{ x: number; y: number }> = [];
-  layout.forEach((item) => {
-    const originX = Math.floor((item.x - 10) / pitch) * pitch + 10;
-    if (!origins.some((origin) => origin.x === originX && origin.y === 10)) origins.push({ x: originX, y: 10 });
-  });
-  return origins.length > 0 ? origins : [{ x: 10, y: 10 }];
-}
-
-function panelBounds(panel: Panel) {
-  const points = [...panel.outline, ...panel.cutouts.flat()];
+function placementBounds(placement: ReturnType<typeof layoutPanels>[number]) {
+  const points = [
+    ...transformPointsForPlacement(placement.panel.outline, placement),
+    ...placement.panel.cutouts.flatMap((cutout) => transformPointsForPlacement(cutout, placement)),
+  ];
   return points.reduce(
     (bounds, point) => ({
       minX: Math.min(bounds.minX, point.x),
@@ -133,11 +120,4 @@ function panelBounds(panel: Panel) {
     }),
     { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity },
   );
-}
-
-function pathData(points: Point[], offsetX: number, offsetY: number): string {
-  return points
-    .map((point, index) => `${index === 0 ? "M" : "L"} ${point.x + offsetX} ${point.y + offsetY}`)
-    .join(" ")
-    .concat(" Z");
 }

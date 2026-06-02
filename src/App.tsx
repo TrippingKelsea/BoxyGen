@@ -12,8 +12,9 @@ export function App() {
   const [displayUnit, setDisplayUnit] = useState<DisplayUnit>("mm");
   const [layoutSettings, setLayoutSettings] = useState<CutLayoutSettings>({
     mode: "shared-edge",
-    sheetWidth: 406,
-    sheetHeight: 508,
+    machineId: "p2s",
+    sheetWidth: 600,
+    sheetHeight: 300,
     gap: 18,
     showLabels: true,
   });

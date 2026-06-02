@@ -127,15 +127,20 @@ export function sideSlotsForPartitions(model: BoxModel, role: "front" | "back" |
       const slotWidth = partition.thickness + model.clearance + model.kerf;
       const slotHeight = Math.min(partition.height, model.height) * 0.28;
       const y = Math.max(0, wallHeight - partition.height + centeredTabTop(partition.height, slotHeight));
-      const x = model.materialThickness + partition.position - slotWidth / 2;
       if ((role === "front" || role === "back") && partition.orientation === "widthwise") {
+        const x = wallSlotCenterForPartition(model, partition) - slotWidth / 2;
         return [rectCutout(x, y, slotWidth, slotHeight)];
       }
       if ((role === "left" || role === "right") && partition.orientation === "lengthwise") {
+        const x = wallSlotCenterForPartition(model, partition) - slotWidth / 2;
         return [rectCutout(x, y, slotWidth, slotHeight)];
       }
       return [];
     });
+}
+
+function wallSlotCenterForPartition(model: BoxModel, partition: Partition) {
+  return model.materialThickness + partition.position;
 }
 
 function centeredTabTop(height: number, tabHeight: number) {

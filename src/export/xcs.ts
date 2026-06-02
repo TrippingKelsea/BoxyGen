@@ -1,5 +1,5 @@
 import type { CutLayoutSettings, Panel, Point } from "../model/types";
-import { layoutPanels, pathData, sheetOriginsForLayout } from "./svg";
+import { layoutPanels, pathDataForPlacement, sheetOriginsForLayout, transformPointsForPlacement, type PanelPlacement } from "./svg";
 
 const CUT_COLOR = 0x9926ff;
 const PROCESSING_TYPE = "VECTOR_CUTTING";
@@ -73,12 +73,12 @@ export function panelsToXcsProject(panels: Panel[], settings: CutLayoutSettings)
     const sheetPlacements = placements.filter((placement) => placement.sheetX === origin.x);
 
     sheetPlacements
-      .forEach(({ panel, x, y }) => {
-        const offsetX = x - origin.x;
-        const offsetY = y - origin.y;
+      .forEach((placement) => {
+        const panel = placement.panel;
+        const localPlacement = { ...placement, x: placement.x - origin.x, y: placement.y - origin.y };
         const paths = [panel.outline, ...panel.cutouts];
         paths.forEach((points, pathIndex) => {
-          const object = pathToXcsObject(points, offsetX, offsetY, objects.length, `${panel.id}-${pathIndex}`);
+          const object = pathToXcsObject(points, localPlacement, objects.length, `${panel.id}-${pathIndex}`);
           objects.push(object);
           displays.push([object.id, makeCutDisplay()]);
         });
@@ -148,8 +148,8 @@ export function downloadXcsProject(panels: Panel[], settings: CutLayoutSettings)
   URL.revokeObjectURL(url);
 }
 
-function pathToXcsObject(points: Point[], offsetX: number, offsetY: number, zOrder: number, idSuffix: string): XcsObject {
-  const absolutePoints = points.map((point) => ({ x: point.x + offsetX, y: point.y + offsetY }));
+function pathToXcsObject(points: Point[], placement: PanelPlacement, zOrder: number, idSuffix: string): XcsObject {
+  const absolutePoints = transformPointsForPlacement(points, placement);
   const bounds = pointBounds(absolutePoints);
   const id = newId(idSuffix);
   const groupTag = newId(`group-${idSuffix}`);
@@ -186,7 +186,7 @@ function pathToXcsObject(points: Point[], offsetX: number, offsetY: number, zOrd
     lineColor: CUT_COLOR,
     graphicX: round(bounds.minX),
     graphicY: round(bounds.minY),
-    dPath: pathData(points, offsetX, offsetY),
+    dPath: pathDataForPlacement(points, placement),
     points: [],
     fillRule: "nonzero",
     isCompoundPath: false,
